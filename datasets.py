@@ -173,6 +173,103 @@ def get_fields(
     return rows
 
 
+def fetch_fields(
+    s,
+    dataset_id=None,
+    search=None,
+    limit=100,
+    min_alpha_count=None,
+    order=None,
+    sleep_sec=0.2,
+):
+    rows = []
+    offset = 0
+
+    while True:
+        p = {**BASE_PARAMS, "limit": limit, "offset": offset}
+        if dataset_id:
+            p["dataset.id"] = dataset_id
+        if search:
+            p["search"] = search
+        if min_alpha_count is not None:
+            p["alphaCount>="] = min_alpha_count
+        if order:
+            p["order"] = order
+
+        j = get_json(s, "/data-fields", p)
+        batch = j.get("results", [])
+        rows.extend(batch)
+
+        if offset + limit >= j.get("count", 0) or not batch:
+            break
+
+        offset += limit
+        time.sleep(sleep_sec)
+
+    return rows
+
+
+def fetch_field_by_id(s, field_id):
+    rows = fetch_fields(s, search=field_id, limit=100)
+    for row in rows:
+        if row.get("id") == field_id:
+            return row
+    return None
+
+
+def fetch_field_detail(s, field_id, sleep_on_rate_limit=True):
+    """
+    精确查询单个 data field:
+      GET /data-fields/{field_id}
+
+    成功返回 field json。
+    404 返回 None。
+    429 可按 Retry-After 等待一次。
+    """
+    import time
+
+    url = f"{BRAIN}/data-fields/{field_id}"
+    r = s.get(url)
+
+    if r.status_code == 200:
+        return r.json()
+
+    if r.status_code == 404:
+        return None
+
+    if r.status_code == 429 and sleep_on_rate_limit:
+        retry_after = int(r.headers.get("Retry-After", "1"))
+        time.sleep(retry_after)
+        r = s.get(url)
+        if r.status_code == 200:
+            return r.json()
+        if r.status_code == 404:
+            return None
+
+    print("GET", url, r.status_code)
+    print(r.text[:1000])
+    r.raise_for_status()
+
+def field_detail_to_value_info(j):
+    if j is None:
+        return None
+
+    ds = j.get("dataset") or {}
+    cat = j.get("category") or {}
+    subcat = j.get("subcategory") or {}
+
+    return {
+        "value": j.get("id"),
+        "value_type": j.get("type", "UNKNOWN"),
+        "family": (cat.get("id") or cat.get("name") or "").lower() or None,
+        "source": "wqb_api",
+        "dataset_id": ds.get("id"),
+        "description": j.get("description"),
+        "dataset_name": ds.get("name"),
+        "category_name": cat.get("name"),
+        "subcategory_name": subcat.get("name"),
+    }
+
 
 def make_raw_codes(fields_csv, out="codes.txt", backfill=120, include_reverse=True):
     codes = []

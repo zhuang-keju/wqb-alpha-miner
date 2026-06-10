@@ -10,6 +10,7 @@ class ValueType(Enum):
     BOOL = "bool"          # 条件表达式：rank(x) > 0.5
     GROUP = "group"        # subindustry / sector / bucket(...)
     STRING = "string"      # bucket 的 range 等字符串参数
+    RANGE = "range"
     UNKNOWN = "unknown"    # parser 暂时无法判断时用
 
 @dataclass
@@ -18,7 +19,7 @@ class ValueNode:
     value_type: ValueType
 
     def __str__(self) -> str:
-        if self.value_type == ValueType.STRING:
+        if self.value_type in {ValueType.STRING, ValueType.RANGE}:
             return f'"{self.value}"'
         return str(self.value)
 
